@@ -137,7 +137,7 @@ async function refresh(force = false) {
 }
 function renderCards() {
   if (!latest) return;
-  const root = $('servers'); root.replaceChildren();
+  const cards = document.createDocumentFragment();
   const search = $('search').value.toLowerCase();
   $('empty').hidden = latest.servers.length > 0;
   for (const server of latest.servers) {
@@ -183,13 +183,24 @@ function renderCards() {
       title.append(toggle);
     }
     heading.append(title, node('div', server.alias, 'alias'));
-    const entry = catalog.get(sid);
-    const status = entry?.status || server.tool_status || 'pending';
-    head.append(check, heading, node('span', status === 'pending' ? 'Not checked yet' : status, `status ${status}`));
+    const summary = node('summary', 'Tools');
+    const badge = node('span');
+    function updateStatus() {
+      const entry = catalog.get(sid);
+      const status = entry?.status || server.tool_status || 'pending';
+      badge.textContent = status === 'pending' ? 'Not checked yet' : status;
+      badge.className = `status ${status}`;
+      if (entry?.status === 'reachable') {
+        const count = selectedToolCount(entry.tools, draft.selection.servers[sid]);
+        summary.textContent = `Tools · ${count} of ${entry.tools.length} ${identity.admin ? 'permitted' : 'selected'}`;
+      } else {
+        summary.textContent = 'Tools';
+      }
+    }
+    updateStatus();
+    head.append(check, heading, badge);
     card.append(head);
     const details = node('details'); details.open = expanded.has(sid);
-    const chosen = draft.selection.servers[sid];
-    const summary = node('summary', selected ? (chosen === null ? 'All permitted tools' : `${chosen.length} tools selected`) : 'Inspect tools');
     const body = node('div', '', 'tools');
     details.append(summary, body);
     if (details.open) renderTools(sid, body);
@@ -204,8 +215,10 @@ function renderCards() {
           if (latest?.target_key !== target || JSON.stringify(latest.ceiling.servers[sid]) !== permission) return;
           catalog.set(sid, result); }
         catch (e) { if (latest?.target_key !== target) return; catalog.set(sid, {status:'error', tools:[], message:e.message}); }
-        if (details.isConnected && details.open) renderCards();
+        if (!details.isConnected) return;
+        updateStatus();
       }
+      if (details.open) renderTools(sid, body);
     };
     if (allowed || identity.admin) {
       const section = node('div', '', 'tool-disclosure');
@@ -216,13 +229,23 @@ function renderCards() {
         const target = latest.target_key;
         const result = await api(`${base()}/servers/${encodeURIComponent(sid)}/tools?refresh=true`);
         if (latest?.target_key !== target) return;
-        catalog.set(sid, result); expanded.add(sid); renderCards();
+        catalog.set(sid, result);
+        if (details.isConnected) {
+          details.open = true;
+          updateStatus();
+          renderTools(sid, body);
+        }
         if (result.status === 'error') notify(result.message, true);
       });
       section.append(details, reload); card.append(section);
     }
-    root.append(card);
+    cards.append(card);
   }
+  $('servers').replaceChildren(cards);
+}
+function selectedToolCount(tools, selectedNames) {
+  if (selectedNames === null) return tools.length;
+  return tools.filter(tool => selectedNames?.includes(tool.name)).length;
 }
 function renderTools(sid, body) {
   const entry = catalog.get(sid); body.replaceChildren();
@@ -235,10 +258,20 @@ function renderTools(sid, body) {
   const pinned = latest.always_on_mcps?.includes(sid);
   const chosen = draft.selection.servers[sid];
   const actions = node('div', '', 'tool-actions');
-  const all = node('button', 'All permitted tools'); all.onclick = () => { draft.selection.servers[sid] = null; selectionChanged(); };
-  const none = node('button', 'Disable server'); none.onclick = () => { delete draft.selection.servers[sid]; selectionChanged(); };
-  all.disabled = none.disabled = pinned;
-  actions.append(all, none); body.append(actions);
+  const label = node('label', '', 'tool-row tool-select-all');
+  const all = node('input');
+  all.type = 'checkbox';
+  const checkedCount = selectedToolCount(entry.tools, chosen);
+  all.checked = selected && (chosen === null || (checkedCount > 0 && checkedCount === entry.tools.length));
+  all.indeterminate = checkedCount > 0 && checkedCount < entry.tools.length;
+  all.disabled = pinned;
+  all.onchange = () => {
+    if (all.checked) draft.selection.servers[sid] = null;
+    else delete draft.selection.servers[sid];
+    selectionChanged();
+  };
+  label.append(all, node('span', 'All tools'));
+  actions.append(label); body.append(actions);
   const list = node('div', '', 'tool-list');
   for (const tool of entry.tools) {
     const row = node('label', '', 'tool-row'), check = node('input'); check.type = 'checkbox';
