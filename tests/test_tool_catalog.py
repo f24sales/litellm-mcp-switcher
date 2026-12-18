@@ -42,3 +42,34 @@ async def test_shared_catalog_refresh_and_per_alias_filtering(setup, monkeypatch
     assert (await service.tools(admin, "tasks", alice.name))["tools"] == tools
     assert [t["name"] for t in (await service.tools(bob, "tasks"))["tools"]] == ["read"]
     assert len(reads) == initial_count + 1
+
+
+async def test_catalog_credential_only_used_for_assigned_discovery(tmp_path):
+    import httpx
+
+    from mcp_switcher.config import Settings
+    from mcp_switcher.litellm import LiteLLM
+
+    calls = []
+
+    def respond(request):
+        calls.append((request.url.path, request.headers["Authorization"]))
+        if request.url.path == "/v1/mcp/server":
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"tools": []})
+
+    settings = Settings(litellm_admin_virtual_key="management", tool_catalog_key="catalog",
+                        tool_catalog_server_ids="docs,drive", icon_directory=str(tmp_path))
+    upstream = LiteLLM(settings, transport=httpx.MockTransport(respond))
+    try:
+        for server_id in ("docs", "drive", "other"):
+            await upstream.tools(server_id)
+        await upstream.inventory()
+    finally:
+        await upstream.close()
+    assert calls == [
+        ("/mcp-rest/tools/list", "Bearer catalog"),
+        ("/mcp-rest/tools/list", "Bearer catalog"),
+        ("/mcp-rest/tools/list", "Bearer management"),
+        ("/v1/mcp/server", "Bearer management"),
+    ]

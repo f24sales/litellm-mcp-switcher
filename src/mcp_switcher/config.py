@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(case_sensitive=False, extra="ignore", env_ignore_empty=True,
                                      env_prefix=PREFIX)
     litellm_admin_virtual_key: SecretStr
+    tool_catalog_key: SecretStr = SecretStr("")
+    tool_catalog_server_ids: str = ""
     litellm_api_base_url: str = "http://litellm:4000"
     litellm_request_timeout_seconds: int = Field(default=30, ge=1, le=120)
     webui_enabled: bool = True

@@ -5,6 +5,7 @@ import re
 
 import httpx
 
+from .config import csv_names
 from .models import Problem, Selection
 from .icons import IconCache
 
@@ -54,6 +55,10 @@ def intersect(selection: Selection, ceiling: Selection) -> Selection:
 class LiteLLM:
     def __init__(self, settings, transport=None):
         self.admin = settings.litellm_admin_virtual_key.get_secret_value()
+        self.catalog_key = settings.tool_catalog_key.get_secret_value()
+        self.catalog_server_ids = frozenset(csv_names(settings.tool_catalog_server_ids, "Tool catalog server IDs"))
+        if bool(self.catalog_key) != bool(self.catalog_server_ids):
+            raise ValueError("Configure both the tool catalog key and its server IDs")
         self.icons = IconCache(settings.icon_directory)
         self.client = httpx.AsyncClient(base_url=settings.litellm_api_base_url.rstrip("/"),
             timeout=settings.litellm_request_timeout_seconds, transport=transport, follow_redirects=False)
@@ -163,7 +168,8 @@ class LiteLLM:
                                              "permissions_changed", "client_refresh_required")}
 
     async def tools(self, server_id):
-        data = await self.request("GET", "/mcp-rest/tools/list", params={"server_id": server_id})
+        token = self.catalog_key if server_id in self.catalog_server_ids else None
+        data = await self.request("GET", "/mcp-rest/tools/list", token=token, params={"server_id": server_id})
         if not isinstance(data, dict) or data.get("status") in {"error", "failed"} or data.get("error"):
             raise Problem(502, "Upstream tool discovery failed")
         tools = data.get("tools")
