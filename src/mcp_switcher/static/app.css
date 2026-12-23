@@ -88,3 +88,22 @@ input.active-switch:disabled:checked{background:#768797;border-color:#687786}
 
 .tool-row input[type=checkbox] { flex: 0 0 18px; padding: 0; margin: 0; }
 .tool-select-all { align-items: center; font-weight: 600; }
+
+#citadel-access { margin: 1rem 0; padding: 1rem; border: 1px solid currentColor; border-radius: .6rem; }
+#citadel-access legend { padding: 0 .4rem; font-weight: 600; }
+#citadel-access textarea { display: block; width: 100%; box-sizing: border-box; margin: .4rem 0 .8rem; padding: .5rem; resize: vertical; font: inherit; }
+.citadel-direct, .citadel-save { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.citadel-save { margin-top: .8rem; }
+
+.remember-device { display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; cursor: pointer; }
+.remember-device input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
+@media (max-width: 650px) {
+  .topbar:has(#identity:not([hidden])) { height: auto; min-height: 74px; flex-wrap: wrap; padding-block: .6rem; }
+  .topbar #identity:not([hidden]) { flex-wrap: wrap; }
+}
+
+#citadel-curl { margin-top: 1rem; min-width: 0; }
+#citadel-curl summary { cursor: pointer; font-weight: 600; }
+#citadel-curl section { margin-top: .8rem; }
+.curl-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+#citadel-curl pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; margin: .4rem 0; background: var(--bg); border-radius: .4rem; }

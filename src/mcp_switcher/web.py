@@ -1,4 +1,4 @@
-"""FastAPI endpoints; the browser retains a bearer only in page memory."""
+"""FastAPI endpoints for the Switcher WebUI."""
 from pathlib import Path
 from typing import Literal
 import re
@@ -9,6 +9,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from . import browser_login, citadel
+from .models import CitadelInput
 from .aliases import alias_revision
 from .config import authenticate
 from .models import AliasInput, ApplyInput, Problem, ProjectInput, RevisionInput, RotateInput, ToggleInput
@@ -34,8 +36,11 @@ def create_web(service, identities):
     async def problem_handler(request, exc):
         return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
-    def actor(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
-        identity = authenticate(credentials.credentials if credentials else "", identities)
+    def actor(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(security)):
+        if "authorization" in request.headers:
+            identity = authenticate(credentials.credentials if credentials else "", identities)
+        else:
+            identity = browser_login.authenticate_browser(service.db, request, identities)
         if identity is None:
             raise Problem(401, "A configured Switcher bearer is required")
         return identity
@@ -47,7 +52,8 @@ def create_web(service, identities):
 
     @app.get("/", include_in_schema=False)
     async def home(request: Request):
-        return templates.TemplateResponse(request=request, name="index.html", context={})
+        return templates.TemplateResponse(request=request, name="index.html", context={
+            "curl_previews": {kind: citadel.tools_list_command(kind) for kind in citadel.CURL_VARIABLES}})
 
     @app.get("/healthz", include_in_schema=False)
     async def health():
@@ -61,9 +67,17 @@ def create_web(service, identities):
             raise Problem(404, "No icon")
         return FileResponse(path, media_type="image/png")
 
+    @app.put("/api/browser-login")
+    async def remember_browser(request: Request, remember: bool, user=Depends(actor)):
+        return browser_login.save(service.db, request, user, remember)
+
+    @app.delete("/api/browser-login")
+    async def forget_browser(request: Request):
+        return browser_login.forget(service.db, request)
+
     @app.get("/api/me")
-    async def me(user=Depends(actor)):
-        return {"name": user.name, "admin": user.admin,
+    async def me(request: Request, user=Depends(actor)):
+        return {"name": user.name, "admin": user.admin, "remembered": getattr(request.state, "remembered", False),
                 "orchestrator": user.orchestrator, "key_names": list(user.key_names),
                 "refresh_seconds": service.settings.webui_refresh_seconds}
 
@@ -134,6 +148,20 @@ def create_web(service, identities):
             raise Problem(404, "No personal Switcher login has been created")
         return {"value": value}
 
+    @app.post("/api/admin/users/{name}/citadel/curl/{kind}")
+    async def copy_curl(name: str, kind: Literal["virtual", "switcher"], user=Depends(actor)):
+        admin(user)
+        target = service.target(user, name)
+        grant = citadel.read(target.litellm_key, target.bearer)
+        permission = "direct" if kind == "virtual" else "login_direct"
+        if not grant or not grant[permission]:
+            raise Problem(409, "Direct access is not enabled for this bearer. Refresh the alias.")
+        value = target.litellm_key if kind == "virtual" else target.bearer
+        command = citadel.tools_list_command(kind, value)
+        if not command:
+            raise Problem(409, "Configure the Citadel MCP URL to copy a command")
+        return {"command": command}
+
     @app.post("/api/admin/users/{name}/rotation/preview")
     async def preview_rotation(name: str, user=Depends(actor)):
         admin(user)
@@ -158,7 +186,22 @@ def create_web(service, identities):
     @app.get("/api/admin/users/{name}")
     async def user_state(name: str, user=Depends(actor)):
         admin(user)
-        return await service.state(user, name)
+        state = await service.state(user, name)
+        try:
+            target = service.target(user, name)
+            state["citadel"] = citadel.read(target.litellm_key, target.bearer)
+        except Problem as exc:
+            state["citadel"] = None
+            state["citadel_error"] = exc.message
+        return state
+
+    @app.put("/api/admin/users/{name}/citadel")
+    async def update_citadel(name: str, data: CitadelInput, user=Depends(actor)):
+        admin(user)
+        service.target(user, name)
+        async with service.key_locks[name]:
+            target = service.target(user, name)
+            return citadel.update(target.litellm_key, data, target.bearer)
 
     @app.get("/api/admin/users/{name}/servers/{server_id}/tools")
     async def admin_tools(name: str, server_id: str, refresh: bool = False, user=Depends(actor)):

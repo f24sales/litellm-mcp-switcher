@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/app.css"><script type="module" src="/static/app.js"></script>
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/" aria-label="Switcher home"><img class="mark" src="/static/favicon.svg?v=5f9b7c330c92" width="37" height="37" alt=""><span>MCP <strong>Switcher</strong></span></a><span class="tag">Powered for LiteLLM</span><div id="identity" hidden><span id="who"></span><button id="logout" class="quiet">Sign out</button></div></header>
+<header class="topbar"><a class="brand" href="/" aria-label="Switcher home"><img class="mark" src="/static/favicon.svg?v=5f9b7c330c92" width="37" height="37" alt=""><span>MCP <strong>Switcher</strong></span></a><span class="tag">Powered for LiteLLM</span><div id="identity" hidden><span id="who"></span><label class="remember-device"><input type="checkbox" id="remember-device"> Remember login · 90 days</label><button id="logout" class="quiet">Sign out</button></div></header>
 <main>
 <section id="access-notice" class="notice" aria-label="Domain sign-in" hidden>
   <p role="status">Your domain sign-in needs renewing. Sign in in a new tab, then return here.</p>
@@ -20,7 +20,7 @@
   <h1>A little less noise.<br><span>The right tools.</span></h1>
   <p>Choose the MCP servers and tools available through your LiteLLM key. Save a setup for every project.</p>
   <form id="login-form"><label for="bearer">Switcher bearer</label><input id="bearer" type="password" autocomplete="off" required placeholder="Paste your access token"><button type="submit" class="primary">Open your workspace <span>↗</span></button></form>
-  <p class="small">Your token stays in this page's memory. Reloading or signing out clears it.</p>
+  <p class="small">To stay signed in on this device, select “Remember login” after signing in.</p>
 </section>
 <div id="workspace" hidden>
   <section class="intro"><div><span class="eyebrow" id="workspace-label">YOUR WORKSPACE</span><p id="mode-description">Choose your tools. Save a project. Apply when you're ready.</p></div><span id="selection-count" class="count"></span></section>
@@ -55,6 +55,26 @@
       </div>
       {% endfor %}
     </div>
+    <fieldset id="citadel-access" hidden>
+      <legend>Citadel access</legend>
+      <label for="citadel-emails">Cloudflare OTP email addresses</label>
+      <textarea id="citadel-emails" rows="2" autocomplete="off" spellcheck="false" placeholder="One email address per line"></textarea>
+      <label class="citadel-direct"><input type="checkbox" id="citadel-direct"> Allow the virtual bearer directly through Citadel</label>
+      <label id="citadel-login-option" class="citadel-direct" hidden><input type="checkbox" id="citadel-login-direct"> Allow the Switcher login bearer through Citadel</label>
+      <div class="citadel-save"><button type="button" id="save-citadel" disabled>Save Citadel access</button>
+        <small>Changes take effect after the next manual Citadel scan.</small></div>
+      {% if curl_previews.virtual %}
+      <details id="citadel-curl" hidden>
+        <summary>List tools with cURL</summary>
+        {% for kind, label in [('virtual', 'LiteLLM virtual bearer'), ('switcher', 'Switcher login bearer')] %}
+        <section id="curl-{{ kind }}" hidden>
+          <div class="curl-heading"><strong>{{ label }}</strong><button type="button" class="quiet" data-copy-curl="{{ kind }}" aria-label="Copy cURL command with {{ label }}">Copy command</button></div>
+          <pre><code>{{ curl_previews[kind] }}</code></pre>
+        </section>
+        {% endfor %}
+      </details>
+      {% endif %}
+    </fieldset>
     <div class="alias-create">
       <button type="button" id="create-alias">New alias</button>
       <p>LiteLLM creates the virtual bearer. The Switcher login is optional.</p>

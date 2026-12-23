@@ -22,3 +22,8 @@ LITELLM_MCP_SWITCHER_WEBUI_REFRESH_SECONDS=30
 
 # Private durable credentials journal; preserve this mount even with PostgreSQL/MariaDB.
 LITELLM_MCP_SWITCHER_ROTATION_CREDENTIALS_FILE=/opt/f24sales/litellm-mcp-switcher/sqlite/rotation-credentials.json
+
+# Private access document in the shared Citadel directory (writable directory bind).
+LITELLM_MCP_SWITCHER_CITADEL_ACCESS_FILE=
+# HTTPS bearer endpoint for the WebUI's copyable tools/list commands.
+LITELLM_MCP_SWITCHER_CITADEL_MCP_URL=

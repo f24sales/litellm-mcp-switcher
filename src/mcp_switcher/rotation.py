@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
+from . import citadel
 from .models import Problem
 
 
@@ -140,11 +141,12 @@ class Rotation:
         return {"target_key": target.name, "revision": digest([target.name, target.litellm_key, grants(info), info.get("key_alias")]),
                 "operation_id": str(uuid.uuid4()), "old_key_revoked_after_replacement_verified": True,
                 "external_update_required": True,
-                "message": "Rotate only on explicit request. Afterwards update external consumers (including "
-                           "Citadel email mappings) and run their normal scan manually. No scan is triggered."}, info
+                "message": "Rotate only on explicit request. Update external clients afterwards. Run the Citadel scan manually "
+                           "to apply managed access changes."}, info
 
     def activate(self, data, operation):
         alias, key = operation["alias"], operation["new_key"]
+        citadel.replace_key(operation["old_key"], key)
         previous = data["keys"].get(alias, {})
         hashes = set(previous.get("config_hashes", [])) | {digest(operation["old_key"]), digest(key)}
         data["keys"][alias] = {"key": key, "config_hashes": sorted(hashes)}

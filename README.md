@@ -251,7 +251,7 @@ Include only files that exist. This also renames `LITELLM_MCP_SWITCHER_KEY_NAME`
 
 Open the Web UI and log in with your **Switcher bearer**. Select servers, expand their tool lists to choose subsets, and apply the complete selection. Save a project when you want to reuse a selection later.
 
-The browser keeps the login bearer only in page memory, not localStorage, cookies, or URLs. Reloading or signing out clears it. REST calls send `Authorization: Bearer …`; cookies from other services cannot authenticate the application.
+The WebUI keeps the login bearer in memory. In the header, **Remember login · 90 days** saves a revocable browser session using a Secure, HttpOnly cookie and a separate origin-bound device value. Clearing the checkbox switches to a browser-session cookie. Signing out revokes the session. Changing or removing the Switcher login bearer invalidates its browser sessions. The MCP endpoint continues to use bearer authentication.
 
 Background refresh follows backend changes while the form has no edits. Once edited, the draft is protected, including against requests already in flight. An external revision change appears as a conflict. Discard reloads current state; Apply rechecks both the revision and ceiling.
 
@@ -424,3 +424,29 @@ CI checks SQLite, PostgreSQL and MariaDB; migration of existing projects; concur
 - [FastMCP](https://gofastmcp.com/)
 - [LiteLLM MCP access control](https://docs.litellm.ai/docs/mcp_control)
 - [SQLAlchemy](https://docs.sqlalchemy.org/)
+
+### Citadel access per alias
+
+Set `LITELLM_MCP_SWITCHER_CITADEL_ACCESS_FILE` to an absolute path inside a
+writable directory bind. Bind the entire directory so Citadel sees atomic file
+replacements. Before enabling the integration, seed the private JSON from the
+existing Citadel grants for port 2001, MCP path /mcp. Keep only the route
+`p2001_e89acc964f6f48c87d20` in its `routes` object. For a new installation
+use an empty string as that route's value. Use mode 0600, or 0640 with a
+private reader group and a setgid directory when the services use different UIDs.
+
+In Administration select an alias, edit its OTP email addresses, and save
+Citadel access. The checkbox also allows its virtual bearer to authenticate
+directly through Citadel. A separate checkbox appears when the alias has a Switcher
+login bearer. It maps that client bearer to the alias's virtual bearer. Login
+rotation updates an enabled mapping. Removing the login or clearing its checkbox
+revokes only that method on the next manual scan. Existing custom client-to-backend mappings survive
+email edits. Renaming retains grants, rotation updates matching credentials,
+and deleting an alias removes its grants from this route. Apply changes with
+the normal manual Citadel scan. Other consumers and routes are independent.
+
+Set `LITELLM_MCP_SWITCHER_CITADEL_MCP_URL` to the public Citadel bearer
+endpoint (for example `https://api-2001.example.org/mcp`). In **Citadel
+access**, expand **List tools with cURL** to copy a Bash command for each
+saved direct bearer grant. The preview masks the credential. The copy button
+inserts the current bearer for the selected alias.

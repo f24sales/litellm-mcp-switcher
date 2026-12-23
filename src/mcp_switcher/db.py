@@ -37,6 +37,12 @@ class Database:
             Column("kind", String(16)), Column("status", String(24), nullable=False),
             Column("expires", Float(53), nullable=False), Column("target", JSON), Column("message", Text))
 
+        self.browser_logins = Table(prefix + "_browser_logins", self.metadata,
+            Column("session_id", String(64), primary_key=True),
+            Column("identity_hash", String(64), nullable=False),
+            Column("expires", Float(53), nullable=False),
+            Column("persistent", Integer, nullable=False))
+
     def migrate(self):
         config = Config()
         config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))

@@ -8,7 +8,7 @@ import secrets
 import uuid
 
 from .config import Identity
-from . import dummy_mcp
+from . import citadel, dummy_mcp
 from .litellm import merge_permission
 from .models import Problem, Selection
 from .permissions import edit, read
@@ -67,6 +67,8 @@ class AliasManager:
                         if kind != "delete_login" and self.service.db.operation(target.owner)["status"] in ("pending", "uncertain"):
                             raise Problem(409, "Refresh and reconcile the pending access change first")
                         op = {"source": target.owner, "key": target.litellm_key}
+                        if kind in ("login", "delete_login"):
+                            op["previous_login"] = target.bearer
                         if kind == "login":
                             op["login"] = secrets.token_urlsafe(32)
                         elif kind == "delete_login":
@@ -192,12 +194,14 @@ class AliasManager:
                 del catalog[source]
             else:
                 catalog[source] = {"name": None}
+            citadel.replace_key(op["key"])
             self.service.db.remove_owner(source)
             target = None
         elif kind == "rename":
             record["name"] = new
             target = replace(old, name=new, source=source)
         else:
+            citadel.replace_login(op["key"], op.get("previous_login", old.bearer), op["login"])
             record["login"] = op["login"]
             target = replace(old, bearer=op["login"])
         if kind in ("delete", "rename"):

@@ -46,6 +46,13 @@ class RevisionInput(BaseModel):
     revision: str = Field(min_length=64, max_length=64)
 
 
+class CitadelInput(RevisionInput):
+    model_config = ConfigDict(extra="forbid")
+    emails: list[str] = Field(max_length=64)
+    direct: bool
+    login_direct: bool | None = None
+
+
 class ToggleInput(RevisionInput):
     enabled: bool
 

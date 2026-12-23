@@ -4,6 +4,9 @@ const draft = new Draft();
 let aliasRevisions = {};
 const aliasRevision = () => "?revision=" + encodeURIComponent(aliasRevisions[$("admin-user").value] || "");
 let token = '', identity, latest, projectId = '', timer, busy = false, refreshId = 0;
+const deviceSlot = 'mcp-switcher.browser-login.v1';
+let device = '';
+try { device = localStorage.getItem(deviceSlot) || ''; } catch {}
 const catalog = new Map();
 const expanded = new Set();
 const domainLoginMessage = 'Sign in to this domain to continue.';
@@ -16,7 +19,7 @@ async function api(path, options = {}) {
   if (identity?.orchestrator && path.startsWith('/api/') && path !== '/api/me' && !path.includes('key_name=')) {
     path += `${path.includes('?') ? '&' : '?'}key_name=${encodeURIComponent($('target-key').value)}`;
   }
-  const response = await fetch(path, { ...options, headers: {'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {})}, cache: 'no-store', redirect: 'manual' });
+  const response = await fetch(path, { ...options, headers: {...(token ? {'Authorization': `Bearer ${token}`} : {}), ...(device ? {'X-Switcher-Device': device} : {}), 'Content-Type': 'application/json', ...(options.headers || {})}, cache: 'no-store', redirect: 'manual' });
   if (response.type === 'opaqueredirect' || response.headers.get('cf-mitigated') === 'challenge') {
     hideMessage();
     $('access-notice').hidden = false;
@@ -25,7 +28,10 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => null);
   if (response.ok && data === null) throw new Error('Switcher returned an unreadable response. Refresh to retry.');
   if (!response.ok) {
-    if (response.status === 401) logout();
+    if (response.status === 401) {
+      if (!token && device) clearDevice();
+      logout();
+    }
     throw Object.assign(new Error(typeof data?.detail === 'string' ? data.detail : `Switcher request failed (HTTP ${response.status}).`), {status:response.status});
   }
   return data;
@@ -53,7 +59,73 @@ function selectionChanged() {
   draft.edit(draft.selection);
   updateActions(); renderCards();
 }
+let citadelTarget = '', citadelInitial = null;
+function citadelEmails() {
+  return [...new Set($('citadel-emails').value.split(/[\n,]/).map(s => s.trim().toLowerCase()).filter(Boolean))].sort();
+}
+function citadelDirty() {
+  return citadelInitial && (JSON.stringify(citadelEmails()) !== JSON.stringify(citadelInitial.emails)
+    || $('citadel-direct').checked !== citadelInitial.direct
+    || $('citadel-login-direct').checked !== citadelInitial.login_direct);
+}
+function showCurlCommands(grant) {
+  const panel = $('citadel-curl');
+  if (!panel) return;
+  const virtual = grant?.direct && $('citadel-direct').checked;
+  const login = grant?.login_direct && $('citadel-login-direct').checked;
+  $('curl-virtual').hidden = !virtual;
+  $('curl-switcher').hidden = !login;
+  panel.hidden = !virtual && !login;
+  if (panel.hidden) panel.open = false;
+}
+document.querySelectorAll('[data-copy-curl]').forEach(button => {
+  button.onclick = () => guarded(async () => {
+    const path = base() + '/citadel/curl/' + button.dataset.copyCurl;
+    if (!navigator.clipboard) throw new Error('Clipboard access requires a secure browser connection.');
+    const result = api(path, {method:'POST'});
+    if (typeof ClipboardItem === 'function' && navigator.clipboard.write) {
+      const content = result.then(({command}) => new Blob([command], {type:'text/plain'}));
+      await Promise.all([result, navigator.clipboard.write([new ClipboardItem({'text/plain': content})])]);
+    } else {
+      await navigator.clipboard.writeText((await result).command);
+    }
+    notify('Command copied with the selected bearer.');
+  });
+});
+function showCitadel(target, grant) {
+  $('citadel-access').hidden = !grant;
+  const hasLogin = Boolean(grant && latest?.has_switcher_login);
+  $('citadel-login-option').hidden = !hasLogin;
+  $('citadel-login-direct').disabled = !hasLogin;
+  if (!hasLogin) $('citadel-login-direct').checked = false;
+  if (!grant) { showCurlCommands(null); citadelTarget = ''; citadelInitial = null; $('citadel-emails').value = ''; return; }
+  if (citadelTarget !== target || !citadelDirty()) {
+    if (citadelTarget !== target || citadelInitial?.revision !== grant.revision) {
+      $('citadel-emails').value = grant.emails.join('\n');
+      $('citadel-direct').checked = grant.direct;
+      $('citadel-login-direct').checked = hasLogin && grant.login_direct;
+    }
+    citadelTarget = target;
+    citadelInitial = grant;
+  }
+  showCurlCommands(grant);
+  $('save-citadel').disabled = busy || !citadelDirty();
+}
+$('citadel-access').addEventListener('input', () => {
+  showCurlCommands(latest?.citadel);
+  $('save-citadel').disabled = busy || !citadelDirty();
+});
+$('save-citadel').onclick = () => guarded(async () => {
+  const grant = await api(base() + '/citadel', {method:'PUT', body:JSON.stringify({
+    emails:citadelEmails(), direct:$('citadel-direct').checked,
+    login_direct:$('citadel-login-direct').checked, revision:citadelInitial.revision})});
+  latest.citadel = grant;
+  citadelTarget = '';
+  showCitadel(latest.target_key, grant);
+  notify('Citadel access saved for the next manual scan.');
+});
 function clearCredentials() {
+  showCitadel('', null);
   for (const kind of ['virtual', 'switcher']) {
     $(kind + '-value').value = '';
     const eye = $(kind + '-eye');
@@ -68,6 +140,8 @@ function updateActions() {
   $('target-key').disabled = $('admin-user').disabled = busy;
   const selected = Boolean(identity?.admin && $('admin-user').value);
   const loaded = selected && latest?.target_key === $('admin-user').value;
+  if (loaded && latest.citadel !== undefined) showCitadel(latest.target_key, latest.citadel);
+  $('citadel-access').disabled = busy || !loaded;
   $('create-alias').disabled = busy || !identity?.admin;
   $('rename-alias').disabled = $('delete-alias').disabled = busy || !selected;
   for (const [kind, issued, action] of [
@@ -81,6 +155,7 @@ function updateActions() {
   const canDeleteLogin = loaded && latest.has_switcher_login;
   $('delete-login').hidden = !canDeleteLogin;
   $('delete-login').disabled = busy || !canDeleteLogin;
+  $('remember-device').disabled = busy || !window.isSecureContext;
   $('logout').disabled = busy;
   $('refresh-now').disabled = busy;
   $('refresh-catalog').hidden = !identity?.admin;
@@ -125,7 +200,7 @@ async function refresh(force = false) {
     if (force) draft.reset(state, identity.admin); else draft.accept(state, epoch, identity.admin);
     preserveAlwaysOn(draft.selection, state.always_on_mcps);
     rebuildProjects(); renderCards(); updateActions();
-    $('sync-state').textContent = state.catalog_error || `Synced ${new Date().toLocaleTimeString()}`;
+    $('sync-state').textContent = state.citadel_error || state.catalog_error || `Synced ${new Date().toLocaleTimeString()}`;
     $('operation').hidden = !['pending', 'uncertain', 'conflict'].includes(state.operation.status);
     $('operation').textContent = state.operation.message || '';
     if (state.catalog_refreshing) pollCatalog();
@@ -308,6 +383,10 @@ async function saveProject(rename = false, create = false) {
   await refresh(); notify('Project saved. Use Apply to activate this selection.');
 }
 function setTimer() { clearInterval(timer); const seconds = Number($('refresh').value); if (seconds) timer = setInterval(() => { if (!busy && !document.hidden && $('access-notice').hidden) refresh(); }, seconds * 1000); }
+function clearDevice() {
+  try { if (localStorage.getItem(deviceSlot) === device) localStorage.removeItem(deviceSlot); } catch {}
+  device = '';
+}
 function logout() { $('access-notice').hidden = true; clearCredentials(); clearInterval(timer); token = ''; identity = null; latest = null; refreshId++; catalog.clear(); expanded.clear(); projectId = ''; draft.dirty = false; draft.epoch++; $('workspace').hidden = true; $('identity').hidden = true; $('login').hidden = false; $('bearer').value = ''; }
 $('login-form').onsubmit = event => {
   event.preventDefault(); token = $('bearer').value.trim(); $('bearer').value = '';
@@ -315,7 +394,7 @@ $('login-form').onsubmit = event => {
 };
 async function openWorkspace() {
   try {
-    identity = await api('/api/me'); $('access-notice').hidden = true; hideMessage(); $('who').textContent = identity.name; $('identity').hidden = false;
+    identity = await api('/api/me'); $('remember-device').checked = identity.remembered; $('access-notice').hidden = true; hideMessage(); $('who').textContent = identity.name; $('identity').hidden = false;
     $('login').hidden = true; $('workspace').hidden = false;
     $('target-bar').hidden = !identity.orchestrator;
     if (identity.orchestrator) $('target-key').replaceChildren(...identity.key_names.map(name => new Option(name, name)));
@@ -334,7 +413,7 @@ async function openWorkspace() {
   }
 }
 async function resumeAccess() {
-  if ($('access-notice').hidden || !token || resumingAccess || busy) return;
+  if ($('access-notice').hidden || (!token && !device) || resumingAccess || busy) return;
   resumingAccess = true;
   try {
     if (!identity) { await openWorkspace(); return; }
@@ -347,7 +426,38 @@ async function resumeAccess() {
 }
 $('resume-access').onclick = resumeAccess;
 window.addEventListener('focus', resumeAccess);
-$('logout').onclick = logout;
+$('remember-device').onchange = () => guarded(async () => {
+  const box = $('remember-device');
+  const remember = box.checked;
+  try {
+    localStorage.setItem(deviceSlot, device);
+    const result = await api('/api/browser-login?remember=' + remember, {method:'PUT'});
+    localStorage.setItem(deviceSlot, result.device);
+    device = result.device;
+    const previousToken = token;
+    token = '';
+    try {
+      const me = await api('/api/me');
+      if (me.remembered !== remember) throw new Error('Browser login could not be verified.');
+    } catch (error) {
+      token = previousToken;
+      clearDevice();
+      if (token) await openWorkspace();
+      throw new Error('Could not save this browser login. Check HTTPS and cookie settings.');
+    }
+    notify(remember ? 'Login saved for this browser for 90 days.' : 'Login will end when this browser session closes.');
+  } catch (error) {
+    box.checked = !remember;
+    throw error;
+  }
+});
+$('logout').onclick = () => guarded(async () => {
+  if (device) {
+    await api('/api/browser-login', {method:'DELETE'});
+    clearDevice();
+  }
+  logout();
+});
 $('target-key').onchange = () => {
   if (busy || (draft.dirty && !confirm('Discard this key’s unsaved selection and change target?'))) {
     $('target-key').value = latest?.target_key || identity.key_names[0]; return;
@@ -434,7 +544,8 @@ $('issue-login').onclick = () => guarded(async () => {
 });
 $('delete-login').onclick = () => guarded(async () => {
   const name = $('admin-user').value;
-  if (!confirm(`Delete the Switcher login for ${name}? Its current login bearer will stop working immediately.`)) return;
+  const citadelNote = latest.citadel?.login_direct ? ' Run the Citadel scan to revoke its header access.' : '';
+  if (!confirm(`Delete the Switcher login for ${name}? Its WebUI login will stop working immediately.${citadelNote}`)) return;
   clearCredentials();
   await api(base() + '/login' + aliasRevision(), {method:'DELETE'});
   await selectAdminAlias(name); notify('Switcher login deleted.');
@@ -458,7 +569,7 @@ for (const kind of ['virtual', 'switcher']) {
 window.addEventListener('pagehide', clearCredentials);
 $('rotate').onclick = () => guarded(async () => {
   const name = latest.target_key, path = base() + '/rotation';
-  if (!confirm(`Do you really want to rotate the virtual bearer for ${name}?\n\nOnce the replacement is verified, the old bearer will stop working. Update external clients and Citadel mappings afterwards.`)) return;
+  if (!confirm(`Do you really want to rotate the virtual bearer for ${name}?\n\nOnce the replacement is verified, the old bearer will stop working. Update external clients afterwards and run the Citadel scan to apply managed access changes.`)) return;
   clearCredentials();
   const storageKey = 'switcher.rotation.' + name;
   let request = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
@@ -485,3 +596,5 @@ $('save-config').onclick = () => guarded(async () => {
   if (latest.revision === revision) latest.config_changed = false;
   notify(`Saved permissions for ${target_key}.`);
 });
+
+if (device) openWorkspace();
