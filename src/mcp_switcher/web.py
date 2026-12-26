@@ -139,6 +139,10 @@ def create_web(service, identities):
     async def delete_login(name: str, revision: str, user=Depends(actor)):
         return await service.aliases.change(user, "delete_login", name, revision=revision)
 
+    @app.put("/api/admin/users/{name}/enabled")
+    async def set_bearer_enabled(name: str, data: ToggleInput, user=Depends(actor)):
+        return await service.aliases.set_enabled(user, name, data)
+
     @app.get("/api/admin/citadel/emails")
     async def email_directory(user=Depends(actor)):
         admin(user)

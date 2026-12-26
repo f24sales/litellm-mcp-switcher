@@ -84,9 +84,16 @@ class LiteLLM:
                  "icon": self.icons.lookup(s)}
                 for s in data]
 
-    async def scope(self, identity, inventory, *, ignore_missing=False):
-        key = await self.request("GET", "/key/info", token=identity.litellm_key)
-        info = key["info"]
+    async def scope(self, identity, inventory, *, ignore_missing=False, allow_blocked=False):
+        info = await self.inspect_key(identity.litellm_key)
+        if info is None and allow_blocked:
+            # Blocked keys cannot self-authenticate. Only administration and
+            # startup may inspect their saved permissions through management.
+            record = await self.managed_key_info(identity.litellm_key)
+            if record and record.get("blocked") is True:
+                info = record
+        if info is None or (info.get("blocked") and not allow_blocked):
+            raise Problem(403, "The virtual bearer is disabled or unavailable")
         if not info.get("team_id"):
             raise Problem(409, "A dedicated LiteLLM team is required for each managed key")
         team = await self.request("GET", "/team/info", params={"team_id": info["team_id"]})
@@ -128,6 +135,9 @@ class LiteLLM:
         await self.request("POST", "/key/update", json={"key": key, "key_alias": alias})
 
     async def managed_key_exists(self, key):
+        return await self.managed_key_info(key) is not None
+
+    async def managed_key_info(self, key):
         # Self-authentication also fails for expired/blocked keys. Check the
         # management record before reporting a permanent deletion.
         hashed = hashlib.sha256(key.encode()).hexdigest()
@@ -135,12 +145,12 @@ class LiteLLM:
             response = await self.client.get("/key/info", params={"key": hashed},
                                              headers={"Authorization": "Bearer " + self.admin})
             if response.status_code == 404:
-                return False
+                return None
             response.raise_for_status()
             info = response.json()["info"]
             if not isinstance(info, dict):
                 raise ValueError
-            return info.get("status") != "deleted"
+            return None if info.get("status") == "deleted" else info
         except (httpx.HTTPError, KeyError, ValueError):
             raise Problem(502, "LiteLLM could not verify the managed key record") from None
 

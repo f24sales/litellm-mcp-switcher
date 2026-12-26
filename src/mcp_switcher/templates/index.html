@@ -49,6 +49,10 @@
         </div>
         <div class="credential-actions">
           <button type="button" class="credential-issue" id="{{ 'rotate' if kind == 'virtual' else 'issue-login' }}" disabled>{{ 'Rotate bearer' if kind == 'virtual' else 'Create login' }}</button>
+          {% if kind == 'virtual' %}
+          <label class="bearer-toggle"><input type="checkbox" role="switch" class="active-switch" id="bearer-enabled" disabled
+            aria-label="Enable LiteLLM virtual bearer"><span id="bearer-status">Status unavailable</span></label>
+          {% endif %}
           {% if kind == 'switcher' %}
           <button type="button" id="delete-login" class="quiet danger" hidden disabled>Delete login</button>
           {% endif %}

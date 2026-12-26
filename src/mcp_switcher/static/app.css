@@ -131,3 +131,6 @@ input.active-switch:disabled:checked{background:#768797;border-color:#687786}
   .email-list td, .email-list tbody th { border: 0; padding: .2rem 0; }
   .email-list td:nth-child(2)::before { content: "Bearer alias · "; color: var(--muted); font-weight: 400; }
 }
+
+.credential-actions .bearer-toggle { display: inline-flex; gap: .55rem; align-items: center; cursor: pointer; min-height: 44px; }
+.bearer-toggle input { margin: 0; }

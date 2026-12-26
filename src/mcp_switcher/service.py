@@ -56,7 +56,7 @@ class Service:
     async def snapshot(self, actor, name=None):
         target = self.target(actor, name)
         inventory = await self.upstream.inventory()
-        info, team, ceiling, active = await self.upstream.scope(target, inventory)
+        info, team, ceiling, active = await self.upstream.scope(target, inventory, allow_blocked=actor.admin)
         return target, inventory, info, team, ceiling, active
 
     async def refresh_tools(self, actor):
@@ -112,6 +112,7 @@ class Service:
 
         if actor.admin:
             state["has_switcher_login"] = bool(target.bearer)
+            state["bearer_enabled"] = not info.get("blocked")
             try:
                 saved = read(self.settings.permissions_file)[target.name]
                 state["config_changed"] = ceiling_aliases(inventory, ceiling.servers) != sorted(saved)

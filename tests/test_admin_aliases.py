@@ -184,3 +184,55 @@ async def test_email_directory_is_admin_only_and_checks_assignments_on_reveal(se
         assert (await client.post(reveal)).json() == {"value": alice.litellm_key}
         monkeypatch.delenv("LITELLM_MCP_SWITCHER_CITADEL_ACCESS_FILE")
         assert (await client.get(path)).status_code == 409
+
+
+async def test_admin_can_disable_and_restore_the_same_bearer_after_startup(setup):
+    from dataclasses import replace
+    from mcp_switcher.aliases import alias_revision
+    from mcp_switcher.startup import prune_configured_access
+
+    service, fake, users = setup
+    admin, alice, bob = users
+    service.users = {n: replace(t, allowed_mcps=("tasks", "docs")) for n, t in service.users.items()}
+    key = alice.litellm_key
+    changes = []
+
+    def upstream(req):
+        if req.url.path == "/key/info" and req.url.params.get("key"):
+            assert req.headers["authorization"] == "Bearer " + admin.bearer
+            assert req.url.params["key"] == hashlib.sha256(key.encode()).hexdigest()
+            return httpx.Response(200, json={"info": fake.keys[key]})
+        if req.url.path in ("/key/block", "/key/unblock"):
+            assert req.method == "POST" and json.loads(req.content) == {"key": key}
+            assert req.headers["authorization"] == "Bearer " + admin.bearer
+            changes.append(req.url.path)
+            fake.keys[key]["blocked"] = req.url.path == "/key/block"
+            return httpx.Response(200, json={})
+        if req.url.path == "/key/info" and fake.keys[key].get("blocked"):
+            if req.headers["authorization"] == "Bearer " + key:
+                return httpx.Response(403, json={})
+        return fake.response(req)
+
+    service.upstream.client._transport = httpx.MockTransport(upstream)
+    app = create_web(service, users)
+    path = "/api/admin/users/alice"
+    data = {"enabled": False, "revision": alias_revision(alice)}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        client.headers["Authorization"] = "Bearer " + alice.bearer
+        assert (await client.put(path + "/enabled", json=data)).status_code == 403
+        client.headers["Authorization"] = "Bearer " + admin.bearer
+        stale = {**data, "revision": "0"*64}
+        assert (await client.put(path + "/enabled", json=stale)).status_code == 409
+        assert not changes
+        original = (await client.get(path)).json()
+        assert original["bearer_enabled"]
+        for _ in range(2):
+            assert (await client.put(path + "/enabled", json=data)).json()["bearer_enabled"] is False
+        await prune_configured_access(service)
+        assert not (await client.get(path)).json()["bearer_enabled"]
+        assert (await client.get("/api/state", headers={"Authorization": "Bearer " + alice.bearer})).status_code == 403
+        data["enabled"] = True
+        assert (await client.put(path + "/enabled", json=data)).json()["bearer_enabled"]
+        assert (await client.get(path)).json()["active"] == original["active"]
+        assert changes == ["/key/block", "/key/unblock"]
+        assert "blocked" not in fake.keys[bob.litellm_key]

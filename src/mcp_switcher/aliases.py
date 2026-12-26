@@ -82,6 +82,35 @@ class AliasManager:
                 await self.finish(data, op)
         return {"target_key": new or name}
 
+    async def set_enabled(self, actor, name, data):
+        if not actor.admin:
+            raise Problem(403, "Administrative access required")
+        self.service.target(actor, name)
+        async with self.lock, self.service.key_locks[name]:
+            with self.store.locked():
+                target = self.service.target(actor, name)
+                journal = self.store.read()
+                if alias_revision(target) != data.revision:
+                    raise Problem(409, "Alias or credentials changed. Reload the alias before continuing")
+                if name in journal.get("alias_changes", {}) or any(
+                    op["alias"] == name and op["status"] in {"pending", "retryable", "uncertain"}
+                    for op in journal["operations"]
+                ):
+                    raise Problem(409, "Complete the pending alias change or rotation first")
+                key = target.litellm_key
+                upstream = self.service.upstream
+                before = await upstream.managed_key_info(key)
+                if before is None:
+                    raise Problem(404, "The managed virtual bearer no longer exists")
+                blocked = not data.enabled
+                if bool(before.get("blocked")) != blocked:
+                    route = "/key/unblock" if data.enabled else "/key/block"
+                    await upstream.request("POST", route, json={"key": key})
+                    after = await upstream.managed_key_info(key)
+                    if after is None or after.get("blocked") is not blocked:
+                        raise Problem(502, "LiteLLM did not confirm the requested bearer status")
+                return {"target_key": name, "bearer_enabled": data.enabled}
+
     async def recover(self):
         if not self.store.read().get("alias_changes"):
             return

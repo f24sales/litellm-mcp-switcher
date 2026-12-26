@@ -16,7 +16,7 @@ async def prune_configured_access(service):
             if len(matches) != 1:
                 raise Problem(409, f"Allowed MCP alias is missing or ambiguous for {target.name}")
             allowed[matches[0]] = None
-        info, team, ceiling, active = await service.upstream.scope(target, inventory, ignore_missing=True)
+        info, team, ceiling, active = await service.upstream.scope(target, inventory, ignore_missing=True, allow_blocked=True)
         await service.reconcile(target, info, ceiling, active)
         plans.append((target, Selection(servers=allowed), info, team, ceiling, active))
 
@@ -42,7 +42,7 @@ async def prune_configured_access(service):
             with service.db.lease(target.owner, "ceiling", desired,
                                   timeout=service.settings.litellm_request_timeout_seconds * 12 + 60) as op:
                 fresh_info, fresh_team, fresh_upper, fresh_active = await service.upstream.scope(
-                    target, inventory, ignore_missing=True)
+                    target, inventory, ignore_missing=True, allow_blocked=True)
                 if (fresh_info.get("team_id") != info.get("team_id")
                         or fresh_info.get("object_permission") != info.get("object_permission")
                         or fresh_team.get("object_permission") != team.get("object_permission")
@@ -52,7 +52,7 @@ async def prune_configured_access(service):
                     await service.upstream.write_team(team, upper)
                 if write_key:
                     await service.upstream.write_key(target, info, selected)
-                verified, _, actual_upper, _ = await service.upstream.scope(target, inventory)
+                verified, _, actual_upper, _ = await service.upstream.scope(target, inventory, allow_blocked=True)
                 if {"ceiling": actual_upper.model_dump(), "active": verified["_switcher_raw_active"]} != desired:
                     raise Problem(502, f"LiteLLM did not confirm startup cleanup for {target.name}")
                 service.db.finish(target.owner, op, "verified", "Configured MCP access verified at startup")

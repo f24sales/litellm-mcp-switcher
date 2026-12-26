@@ -251,6 +251,11 @@ function updateActions() {
     $(action).disabled = busy || !loaded;
     $(action).textContent = kind === 'virtual' ? 'Rotate bearer' : (issued ? 'Rotate login' : 'Create login');
   }
+  const known = loaded && typeof latest.bearer_enabled === 'boolean';
+  $('bearer-enabled').disabled = busy || !known;
+  $('bearer-enabled').checked = known && latest.bearer_enabled;
+  $('bearer-status').textContent = !known ? 'Status unavailable' : latest.bearer_enabled ? 'Enabled' : 'Disabled';
+  if (known && !latest.bearer_enabled) $('rotate').disabled = true;
   const canDeleteLogin = loaded && latest.has_switcher_login;
   $('delete-login').hidden = !canDeleteLogin;
   $('delete-login').disabled = busy || !canDeleteLogin;
@@ -265,7 +270,7 @@ function updateActions() {
     ['pending', 'uncertain'].includes(latest?.operation.status);
   $('save-config').title = latest?.config_changed === false ? 'Already saved in permissions.json' :
     latest && latest.config_changed == null ? 'Cannot compare with permissions.json' : '';
-  for (const control of document.querySelectorAll('.active-switch'))
+  for (const control of document.querySelectorAll('#servers .active-switch'))
     control.disabled = control.dataset.locked === 'true' || busy || !latest || draft.dirty || draft.conflict;
   $('conflict').hidden = !draft.conflict;
   $('draft-state').textContent = draft.dirty ? 'Unsaved selection' : 'In sync';
@@ -666,6 +671,23 @@ for (const kind of ['virtual', 'switcher']) {
   });
 }
 window.addEventListener('pagehide', () => { emailDialog.close(); clearCredentials(); });
+$('bearer-enabled').onchange = () => {
+  const enabled = $('bearer-enabled').checked, name = $('admin-user').value;
+  $('bearer-enabled').checked = latest.bearer_enabled;
+  if (!enabled && !confirm(`Disable the LiteLLM virtual bearer for ${name}? All clients using it will lose access.`)) return;
+  guarded(async () => {
+    ++refreshId;
+    try {
+      const result = await api(base() + '/enabled', {method:'PUT',
+        body:JSON.stringify({enabled, revision:aliasRevisions[name]})});
+      latest.bearer_enabled = result.bearer_enabled;
+      notify(`Virtual bearer ${enabled ? 'enabled' : 'disabled'} for ${name}.`);
+    } catch (error) {
+      if (identity?.admin) await refresh(true);
+      throw error;
+    }
+  });
+};
 $('rotate').onclick = () => guarded(async () => {
   const name = latest.target_key, path = base() + '/rotation';
   if (!confirm(`Do you really want to rotate the virtual bearer for ${name}?\n\nOnce the replacement is verified, the old bearer will stop working. Update external clients afterwards and run the Citadel scan to apply managed access changes.`)) return;

@@ -435,6 +435,12 @@ existing Citadel grants for port 2001, MCP path /mcp. Keep only the route
 use an empty string as that route's value. Use mode 0600, or 0640 with a
 private reader group and a setgid directory when the services use different UIDs.
 
+In Administration, select a bearer alias and use the switch next to **Rotate
+bearer** to block or unblock its LiteLLM virtual key. Blocking requires
+confirmation. The Switcher verifies the result in LiteLLM. This preserves
+the key, its saved MCP selections, its Citadel assignments and the separate
+Switcher login. All clients using that virtual key are affected.
+
 In Administration, open **Email addresses** to search the saved OTP grants by
 email or bearer alias. Each address appears once, including addresses with
 no bearer or a bearer outside the Switcher. The directory shows saved settings
