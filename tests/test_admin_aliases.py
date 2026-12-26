@@ -145,3 +145,42 @@ async def test_aliases_logins_reveal_and_restart(setup, tmp_path, monkeypatch, d
         assert (await c.post(root, json={"name": "alice"})).status_code == 200
         assert restarted()["alice"].owner != "alice"
         assert restarted()["operator"].key_names == ("bob",)
+
+
+async def test_email_directory_is_admin_only_and_checks_assignments_on_reveal(setup, tmp_path, monkeypatch):
+    from mcp_switcher import citadel
+
+    service, _, users = setup
+    admin, alice, bob = users
+    directory = tmp_path / "access.json"
+    monkeypatch.setenv("LITELLM_MCP_SWITCHER_CITADEL_ACCESS_FILE", str(directory))
+    rows = [("Z@example.org", bob.litellm_key), (alice.bearer, alice.litellm_key),
+            ("a@example.org", alice.litellm_key), ("c@example.org", "unmanaged-key"),
+            ("empty@example.org", None), ("b@example.org", alice.litellm_key)]
+    directory.write_text(json.dumps({"routes": {citadel.ROUTE: citadel.encode(rows)}}))
+    directory.chmod(0o600)
+    app = create_web(service, users)
+    path = "/api/admin/citadel/emails"
+    reveal = "/api/admin/users/alice/credentials/virtual"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get(path)).status_code == 401
+        client.headers["Authorization"] = "Bearer " + alice.bearer
+        assert (await client.get(path)).status_code == 403
+        assert (await client.post(reveal, json={"email": "a@example.org"})).status_code == 403
+        client.headers["Authorization"] = "Bearer " + admin.bearer
+        response = await client.get(path)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {"entries": [
+            {"email": "a@example.org", "alias": "alice", "assigned": True},
+            {"email": "b@example.org", "alias": "alice", "assigned": True},
+            {"email": "c@example.org", "alias": None, "assigned": True},
+            {"email": "empty@example.org", "alias": None, "assigned": False},
+            {"email": "z@example.org", "alias": "bob", "assigned": True},
+        ]}
+        data = {"email": "a@example.org"}
+        assert (await client.post(reveal, json=data)).json() == {"value": alice.litellm_key}
+        citadel.replace_key(alice.litellm_key, bob.litellm_key)
+        assert (await client.post(reveal, json=data)).status_code == 409
+        assert (await client.post(reveal)).json() == {"value": alice.litellm_key}
+        monkeypatch.delenv("LITELLM_MCP_SWITCHER_CITADEL_ACCESS_FILE")
+        assert (await client.get(path)).status_code == 409

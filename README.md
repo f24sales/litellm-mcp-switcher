@@ -435,6 +435,13 @@ existing Citadel grants for port 2001, MCP path /mcp. Keep only the route
 use an empty string as that route's value. Use mode 0600, or 0640 with a
 private reader group and a setgid directory when the services use different UIDs.
 
+In Administration, open **Email addresses** to search the saved OTP grants by
+email or bearer alias. Each address appears once, including addresses with
+no bearer or a bearer outside the Switcher. The directory shows saved settings
+and may differ from the live Cloudflare policy until the next Citadel scan.
+Only administrators can list assignments. **Show** and **Copy** fetch one
+virtual bearer after checking that the email is still assigned to the alias.
+
 In Administration select an alias, edit its OTP email addresses, and save
 Citadel access. The checkbox also allows its virtual bearer to authenticate
 directly through Citadel. A separate checkbox appears when the alias has a Switcher

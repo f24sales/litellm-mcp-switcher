@@ -107,3 +107,27 @@ input.active-switch:disabled:checked{background:#768797;border-color:#687786}
 #citadel-curl section { margin-top: .8rem; }
 .curl-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 #citadel-curl pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; margin: .4rem 0; background: var(--bg); border-radius: .4rem; }
+
+#email-directory { width: min(94vw, 64rem); max-width: none; max-height: 88dvh; padding: clamp(1rem, 3vw, 2rem); }
+#email-directory[open] { display: flex; flex-direction: column; }
+#email-directory header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+#email-heading { margin: 0; }
+#email-directory p { font-size: .88rem; color: var(--muted); margin: .75rem 0; }
+#email-search { width: 100%; }
+.email-list { overflow: auto; overscroll-behavior: contain; }
+.email-list table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.email-list th, .email-list td { padding: .7rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.email-list thead th { position: sticky; top: 0; background: var(--bg); font-size: .82rem; color: var(--muted); }
+.email-list thead th:nth-child(2) { width: 22%; }
+.email-list thead th:last-child { width: 43%; }
+.email-list tbody th { font-weight: 600; }
+.email-list td:nth-child(2) { color: #1262b2; font-weight: 600; }
+.email-list .credential-field code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: .5rem; user-select: all; }
+.email-list .credential-field button { min-height: 44px; padding-inline: .62rem; }
+@media (max-width: 760px) {
+  .email-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .email-list tbody, .email-list tr, .email-list td, .email-list tbody th { display: block; }
+  .email-list tr { border-top: 1px solid var(--line); padding-block: .75rem; }
+  .email-list td, .email-list tbody th { border: 0; padding: .2rem 0; }
+  .email-list td:nth-child(2)::before { content: "Bearer alias · "; color: var(--muted); font-weight: 400; }
+}

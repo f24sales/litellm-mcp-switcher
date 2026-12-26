@@ -117,6 +117,19 @@ def read(key, login=""):
             return view(rows, key, login)
 
 
+def email_directory(users):
+    """List saved OTP grants without returning either type of credential."""
+    path = configured_path()
+    if not path:
+        raise Problem(409, "Citadel integration is disabled")
+    aliases = {user.litellm_key: name for name, user in users.items() if user.litellm_key}
+    with document(path) as rows:
+        return [
+            {"email": email, "alias": aliases.get(key), "assigned": key is not None}
+            for email, key in sorted(rows) if "@" in email
+        ]
+
+
 def update(key, data, login=""):
     path = configured_path()
     if not path:

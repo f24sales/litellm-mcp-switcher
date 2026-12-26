@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 import re
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Body, Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -139,10 +139,20 @@ def create_web(service, identities):
     async def delete_login(name: str, revision: str, user=Depends(actor)):
         return await service.aliases.change(user, "delete_login", name, revision=revision)
 
+    @app.get("/api/admin/citadel/emails")
+    async def email_directory(user=Depends(actor)):
+        admin(user)
+        return {"entries": citadel.email_directory(service.users)}
+
     @app.post("/api/admin/users/{name}/credentials/{kind}")
-    async def reveal(name: str, kind: Literal["virtual", "switcher"], user=Depends(actor)):
+    async def reveal(name: str, kind: Literal["virtual", "switcher"], user=Depends(actor),
+                     email: str | None = Body(default=None, embed=True)):
         admin(user)
         target = service.target(user, name)
+        if email is not None:
+            grant = citadel.read(target.litellm_key, target.bearer)
+            if kind != "virtual" or not grant or email not in grant["emails"]:
+                raise Problem(409, "The email assignment changed. Reopen the email directory.")
         value = target.litellm_key if kind == "virtual" else target.bearer
         if not value:
             raise Problem(404, "No personal Switcher login has been created")

@@ -59,6 +59,105 @@ function selectionChanged() {
   draft.edit(draft.selection);
   updateActions(); renderCards();
 }
+const emailDialog = $('email-directory');
+const emailTable = $('email-rows').closest('table');
+let directoryVersion = 0;
+
+function resetDirectory() {
+  directoryVersion++;
+  $('email-search').value = '';
+  $('email-rows').replaceChildren();
+  $('email-status').textContent = '';
+  emailTable.hidden = true;
+}
+
+function filterDirectory() {
+  const query = $('email-search').value.trim().toLowerCase();
+  const rows = $('email-rows').rows;
+  let count = 0;
+  for (const row of rows) {
+    row.hidden = !row.dataset.search.includes(query);
+    if (!row.hidden) count++;
+    else row.querySelector('[aria-pressed="true"]')?.click();
+  }
+  $('email-status').textContent = rows.length ? (count ? `${count} of ${rows.length} addresses` :
+    'No matching addresses.') : 'No saved email addresses.';
+  emailTable.hidden = count === 0;
+}
+
+function emailRow({email, alias, assigned}) {
+  const row = node('tr');
+  row.dataset.search = [email, alias].join(' ').toLowerCase();
+  const address = node('th', email);
+  address.scope = 'row';
+  const actions = node('td');
+  row.append(address, node('td', alias || (assigned ? 'Unmanaged bearer' : 'Unassigned')), actions);
+  if (!alias) {
+    actions.textContent = assigned ? 'Outside Switcher' : 'No bearer';
+    return row;
+  }
+
+  const field = node('div', '', 'credential-field');
+  const valueLabel = node('code', '••••••••••••');
+  const show = node('button', 'Show'), copy = node('button', 'Copy');
+  show.setAttribute('aria-pressed', 'false');
+  field.append(valueLabel, show, copy);
+  actions.append(field);
+
+  for (const button of [show, copy]) {
+    button.type = 'button';
+    button.onclick = async () => {
+      if (button === show && show.getAttribute('aria-pressed') === 'true') {
+        valueLabel.textContent = '••••••••••••';
+        show.textContent = 'Show';
+        show.setAttribute('aria-pressed', 'false');
+        return;
+      }
+      button.disabled = true;
+      const active = () => emailDialog.open && row.isConnected && !row.hidden;
+      try {
+        const {value} = await api('/api/admin/users/' + encodeURIComponent(alias) + '/credentials/virtual',
+          {method:'POST', body:JSON.stringify({email})});
+        if (!active()) return;
+        if (button === copy) {
+          await navigator.clipboard.writeText(value);
+          if (active()) $('email-status').textContent = 'Bearer copied for ' + email;
+        } else {
+          $('email-rows').querySelector('[aria-pressed="true"]')?.click();
+          valueLabel.textContent = value;
+          show.textContent = 'Hide';
+          show.setAttribute('aria-pressed', 'true');
+        }
+      } catch (error) {
+        if (active()) $('email-status').textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  return row;
+}
+
+$('email-search').oninput = filterDirectory;
+emailDialog.onclose = resetDirectory;
+$('open-emails').onclick = async () => {
+  resetDirectory();
+  const version = directoryVersion;
+  $('email-status').textContent = 'Loading addresses…';
+  $('email-search').disabled = true;
+  emailDialog.showModal();
+  try {
+    const {entries} = await api('/api/admin/citadel/emails');
+    if (!emailDialog.open || directoryVersion !== version) return;
+    $('email-rows').replaceChildren(...entries.map(emailRow));
+    $('email-search').disabled = false;
+    filterDirectory();
+    $('email-search').focus();
+  } catch (error) {
+    if (emailDialog.open && directoryVersion === version) $('email-status').textContent = error.message;
+  }
+};
+
 let citadelTarget = '', citadelInitial = null;
 function citadelEmails() {
   return [...new Set($('citadel-emails').value.split(/[\n,]/).map(s => s.trim().toLowerCase()).filter(Boolean))].sort();
@@ -142,7 +241,7 @@ function updateActions() {
   const loaded = selected && latest?.target_key === $('admin-user').value;
   if (loaded && latest.citadel !== undefined) showCitadel(latest.target_key, latest.citadel);
   $('citadel-access').disabled = busy || !loaded;
-  $('create-alias').disabled = busy || !identity?.admin;
+  $('open-emails').disabled = $('create-alias').disabled = busy || !identity?.admin;
   $('rename-alias').disabled = $('delete-alias').disabled = busy || !selected;
   for (const [kind, issued, action] of [
     ['virtual', true, 'rotate'], ['switcher', latest?.has_switcher_login, 'issue-login']
@@ -387,7 +486,7 @@ function clearDevice() {
   try { if (localStorage.getItem(deviceSlot) === device) localStorage.removeItem(deviceSlot); } catch {}
   device = '';
 }
-function logout() { $('access-notice').hidden = true; clearCredentials(); clearInterval(timer); token = ''; identity = null; latest = null; refreshId++; catalog.clear(); expanded.clear(); projectId = ''; draft.dirty = false; draft.epoch++; $('workspace').hidden = true; $('identity').hidden = true; $('login').hidden = false; $('bearer').value = ''; }
+function logout() { emailDialog.close(); $('access-notice').hidden = true; clearCredentials(); clearInterval(timer); token = ''; identity = null; latest = null; refreshId++; catalog.clear(); expanded.clear(); projectId = ''; draft.dirty = false; draft.epoch++; $('workspace').hidden = true; $('identity').hidden = true; $('login').hidden = false; $('bearer').value = ''; }
 $('login-form').onsubmit = event => {
   event.preventDefault(); token = $('bearer').value.trim(); $('bearer').value = '';
   openWorkspace();
@@ -566,7 +665,7 @@ for (const kind of ['virtual', 'switcher']) {
     notify('Bearer copied.');
   });
 }
-window.addEventListener('pagehide', clearCredentials);
+window.addEventListener('pagehide', () => { emailDialog.close(); clearCredentials(); });
 $('rotate').onclick = () => guarded(async () => {
   const name = latest.target_key, path = base() + '/rotation';
   if (!confirm(`Do you really want to rotate the virtual bearer for ${name}?\n\nOnce the replacement is verified, the old bearer will stop working. Update external clients afterwards and run the Citadel scan to apply managed access changes.`)) return;

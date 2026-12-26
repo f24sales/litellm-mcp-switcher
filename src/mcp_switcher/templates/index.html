@@ -31,6 +31,7 @@
         <select id="admin-user"></select>
       </div>
       <div class="alias-actions">
+        <button type="button" id="open-emails" aria-haspopup="dialog">Email addresses</button>
         <button type="button" id="rename-alias" disabled>Rename</button>
         <button type="button" id="delete-alias" class="quiet danger" disabled>Delete</button>
       </div>
@@ -93,6 +94,22 @@
 <div id="message" role="alert" hidden></div>
 </main>
 <footer class="page-footer"><span>LiteLLM MCP Switcher</span><span>One key. A considered toolkit.</span></footer>
+<dialog id="email-directory" aria-labelledby="email-heading">
+  <header>
+    <h2 id="email-heading">Email addresses</h2>
+    <form method="dialog"><button type="submit">Close</button></form>
+  </header>
+  <p>Saved Cloudflare OTP assignments for Citadel. Changes take effect after a manual scan.</p>
+  <label for="email-search" class="sr-only">Search by email address or bearer alias</label>
+  <input id="email-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search email or alias" autofocus>
+  <p id="email-status" role="status"></p>
+  <div class="email-list">
+    <table aria-label="OTP email assignments" hidden>
+      <thead><tr><th scope="col">Email address</th><th scope="col">Bearer alias</th><th scope="col">LiteLLM virtual bearer</th></tr></thead>
+      <tbody id="email-rows"></tbody>
+    </table>
+  </div>
+</dialog>
 <dialog id="name-dialog"><form method="dialog"><h2 id="dialog-title">Name your project</h2><label for="project-name">Project name</label><input id="project-name" maxlength="100" required><div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button id="dialog-submit" value="save" class="primary">Save project</button></div></form></dialog>
 </body>
 </html>
